@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pyinsertdylib"
+description = "Pure Python port of insert_dylib: add a dylib load command to Mach-O binaries."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+authors = [{ name = "Alisa Vulpes", email = "zomka@fard.ing" }]
+keywords = ["mach-o", "dylib", "insert_dylib", "ios", "macos"]
+dynamic = ["version"]
+classifiers = [
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Software Development :: Libraries",
+]
+
+[project.urls]
+Homepage = "https://github.com/ZomkaDEV/pyinsertdylib"
+Repository = "https://github.com/ZomkaDEV/pyinsertdylib"
+Issues = "https://github.com/ZomkaDEV/pyinsertdylib/issues"
+
+[tool.setuptools.dynamic]
+version = { attr = "pyinsertdylib.__version__" }
+
+[tool.setuptools]
+py-modules = ["pyinsertdylib"]
