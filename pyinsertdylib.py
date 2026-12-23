@@ -103,6 +103,21 @@ def _strip_signature(buf, endian, lc_offset, cmdsize, linkedit, symtab):
     _zero(buf, dataoff, datasize)
 
 
+def _first_section_offset(buf, endian, lc_offset, cmdsize, is_64):
+    header, size, nsects_at, offset_at = (72, 80, 64, 48) if is_64 else (56, 68, 48, 40)
+    if cmdsize < header:
+        raise InsertDylibError("segment command is too small")
+
+    nsects = _unpack(endian + "I", buf, lc_offset + nsects_at)[0]
+    if nsects > (cmdsize - header) // size:
+        raise InsertDylibError("segment has more sections than fit in its command")
+
+    offsets = (_unpack(endian + "I", buf, lc_offset + header + size * i + offset_at)[0]
+               for i in range(nsects))
+    # zerofill sections have offset 0
+    return min((o for o in offsets if o), default=None)
+
+
 def _patch_thin(buf, dylib, *, weak, strip_codesig, allow_duplicate, force):
     for endian in "<>":
         magic = _unpack(endian + "I", buf, 0)[0]
@@ -116,6 +131,7 @@ def _patch_thin(buf, dylib, *, weak, strip_codesig, allow_duplicate, force):
 
     offset = commands_offset
     linkedit = symtab = None
+    data_start = len(buf)
     for i in range(ncmds):
         cmd, cmdsize = _unpack(endian + "II", buf, offset)
         end = min(commands_offset + sizeofcmds, len(buf))
@@ -128,6 +144,10 @@ def _patch_thin(buf, dylib, *, weak, strip_codesig, allow_duplicate, force):
             if name == dylib and not allow_duplicate:
                 raise DylibAlreadyLoadedError(f"already loads {os.fsdecode(dylib)}")
         elif cmd in (_LC_SEGMENT, _LC_SEGMENT_64):
+            first = _first_section_offset(buf, endian, offset, cmdsize,
+                                          cmd == _LC_SEGMENT_64)
+            if first is not None:
+                data_start = min(data_start, first)
             if bytes(buf[offset + 8:offset + 24]).rstrip(b"\0") == b"__LINKEDIT":
                 linkedit = offset, cmd == _LC_SEGMENT_64
         elif cmd == _LC_SYMTAB:
@@ -149,6 +169,10 @@ def _patch_thin(buf, dylib, *, weak, strip_codesig, allow_duplicate, force):
     end = start + cmdsize
     if end > len(buf):
         raise NotEnoughSpaceError("no room for the load command")
+    # zeros can be real data too, so also stop at the first section
+    if end > data_start and not force:
+        raise NotEnoughSpaceError(f"header is too big: load commands would end at {end:#x}, "
+                                  f"but the first section starts at {data_start:#x}")
     if any(buf[start:end]) and not force:
         raise NotEnoughSpaceError("the space after the load commands is not empty "
                                   "(pass force=True to overwrite it)")
@@ -212,7 +236,7 @@ def patch_bytes(data, dylib_path, *, weak=False, strip_codesig=True,
     weak            -- use LC_LOAD_WEAK_DYLIB
     strip_codesig   -- remove the code signature
     allow_duplicate -- add even if already loaded
-    force           -- overwrite non-zero bytes after the load commands
+    force           -- write the load command even over sections or non-zero bytes
     """
     dylib = os.fsencode(dylib_path)
     if not dylib or b"\0" in dylib:
